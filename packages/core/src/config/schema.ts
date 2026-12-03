@@ -29,6 +29,18 @@ export const ProfileSchema = z
       .string()
       .regex(/^https:\/\/([a-z0-9-]+\.)*revition\.com$/)
       .optional(),
+    /**
+     * Hallmark H12 (HALLMARK-PLAN.md :615-616) - this profile's Cognito sign-in: the user pool's hosted domain, its
+     * token issuer and the CLI app client id. Absent = the Auth0 sign-in (until H19).
+     */
+    hallmark: z
+      .object({
+        domain: z.string().regex(/^https:\/\/[a-z0-9-]+\.auth\.[a-z0-9-]+\.amazoncognito\.com$/),
+        issuer: z.string().regex(/^https:\/\/cognito-idp\.[a-z0-9-]+\.amazonaws\.com\/[a-z0-9-]+_[A-Za-z0-9]+$/),
+        clientId: z.string().regex(/^[a-z0-9]{20,64}$/),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type Profile = z.infer<typeof ProfileSchema>;

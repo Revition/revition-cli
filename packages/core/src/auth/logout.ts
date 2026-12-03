@@ -14,7 +14,8 @@ import { EXIT } from '../output/exit-codes.js';
  */
 export interface LogoutDeps {
   readonly store: CredentialStore;
-  readonly revokeAuth0: (refreshToken: string) => Promise<void>;
+  /** Hallmark H12: `hallmark` = the Cognito sign-in the login used (else Auth0). */
+  readonly revokeAuth0: (refreshToken: string, hallmark?: StoredCredential['hallmark']) => Promise<void>;
   readonly deleteSession: (sessionId: string, credential: string) => Promise<void>;
 }
 
@@ -39,7 +40,8 @@ async function revokeBoth(c: StoredCredential, deps: LogoutDeps): Promise<{ auth
   let session = false;
   let wentOffline = false;
   try {
-    await deps.revokeAuth0(c.auth0RefreshToken);
+    // A Hallmark device sign-in kept no refresh token: nothing to revoke at the provider.
+    if (c.auth0RefreshToken !== '') await deps.revokeAuth0(c.auth0RefreshToken, c.hallmark);
     auth0 = true;
   } catch (e) {
     if (offline(e)) wentOffline = true;

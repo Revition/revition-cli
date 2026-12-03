@@ -10,7 +10,7 @@ import { signReauth } from './device-key.js';
 import { acquireLock, type LockDeps } from './lock.js';
 import { patFromEnv, tokenPrefix } from './pat.js';
 import { needsReauth, skewMs } from './skew.js';
-import { authConfigFor, decodeClaims, OAuthError, refreshTokens, type TokenSet } from './token-exchange.js';
+import { authConfigFor, hallmarkAuthConfig, decodeClaims, OAuthError, refreshTokens, type TokenSet } from './token-exchange.js';
 
 /**
  * T1.3.4 - keep the session usable: before a request, when now > authFreshUntil - 60 s:
@@ -93,7 +93,9 @@ export async function createSessionClient(i: SessionClientInputs): Promise<Sessi
     return { mode: 'none', stored: null, client: new ApiClient({ host: i.host, token: async () => null, cliVersion: i.cliVersion }, { env: i.env }) };
   }
   const store = i.store;
-  const cfg = authConfigFor(i.host, i.env);
+  // Hallmark H12: the sign-in the login used (recorded on the credential), else the Auth0 sign-in.
+  const cfg =
+    (stored.hallmark !== undefined ? hallmarkAuthConfig(i.host, i.env, stored.hallmark) : null) ?? authConfigFor(i.host, i.env);
   let skew: number | null = null;
   const deps: ReauthDeps = {
     store,
@@ -143,6 +145,8 @@ export async function ensureFresh(deps: ReauthDeps, force = false): Promise<Stor
     if (force ? current.authFreshUntil !== first.authFreshUntil : !needsReauth(current.authFreshUntil, deps.now(), deps.skew())) {
       return current;
     }
+    // Hallmark H12: a device sign-in kept no refresh token: the session ends here and asks for a new sign-in.
+    if (current.auth0RefreshToken === '') throw await sessionEnded(deps, true);
     let tokens: TokenSet;
     try {
       tokens = await deps.refresh(current.auth0RefreshToken);

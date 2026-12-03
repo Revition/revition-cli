@@ -1,6 +1,6 @@
 import { createSessionClient, type SessionClient } from '../auth/reauth.js';
 import { retryQueued, type LogoutDeps } from '../auth/logout.js';
-import { authConfigFor, revokeRefreshToken } from '../auth/token-exchange.js';
+import { authConfigFor, hallmarkAuthConfig, revokeRefreshToken } from '../auth/token-exchange.js';
 import { isAllowlistedHost } from '../config/host-allowlist.js';
 import { loadProjectFile, loadUserConfig, resolveSettings, type EffectiveSettings } from '../config/load.js';
 import { defaultCliPaths, type CliPaths } from '../config/paths.js';
@@ -59,7 +59,8 @@ export async function storeFor(ctx: CommandContext, profile: string, stateDir: s
 export function logoutDeps(store: CredentialStore, host: string, env: Readonly<Record<string, string | undefined>>, cliVersion: string): LogoutDeps {
   return {
     store,
-    revokeAuth0: (rt) => revokeRefreshToken(authConfigFor(host, env), rt, env),
+    revokeAuth0: (rt, h) =>
+      revokeRefreshToken((h !== undefined ? hallmarkAuthConfig(host, env, h) : null) ?? authConfigFor(host, env), rt, env),
     deleteSession: async (sessionId, credential) => {
       const c = new ApiClient({ host, token: async () => credential, cliVersion, retries: 1 }, { env });
       await c.request({ method: 'DELETE', path: `/dev/cli/sessions/${encodeURIComponent(sessionId)}` });
