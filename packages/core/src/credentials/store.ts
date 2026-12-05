@@ -15,7 +15,9 @@ export const StoredCredentialSchema = z
   .object({
     /** The rvs_ session credential (T1.2.2). */
     credential: z.string().startsWith('rvs_'),
-    auth0RefreshToken: z.string().min(1),
+    /** Empty for a Hallmark device sign-in (its single-use token has no refresh): the session then ends at
+     *  `authFreshUntil` and asks for a new sign-in. */
+    auth0RefreshToken: z.string(),
     /** Ed25519 private key (PKCS8 DER, base64), used only to sign a reauth. */
     devicePrivateKey: z.string().min(1),
     sessionId: z.string().min(1),
@@ -24,6 +26,14 @@ export const StoredCredentialSchema = z
     method: z.enum(['browser', 'device']),
     /** Display only (whoami / auth status); never a secret. */
     email: z.string().nullable().default(null),
+    /**
+     * Hallmark H12: the Cognito sign-in this login used (public endpoints and client id, never a secret), so a renewal
+     * and a logout talk to the same sign-in. Absent = the Auth0 sign-in.
+     */
+    hallmark: z
+      .object({ domain: z.string().url(), issuer: z.string().url(), clientId: z.string().min(1) })
+      .strict()
+      .optional(),
   })
   .strict();
 export type StoredCredential = z.infer<typeof StoredCredentialSchema>;

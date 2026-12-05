@@ -14,6 +14,7 @@ import {
   deviceWarning,
   exchangeCode,
   fetchJwks,
+  hallmarkAuthConfig,
   loadProjectFile,
   loadUserConfig,
   newDeviceKey,
@@ -97,7 +98,11 @@ export default class Login extends RevitionCommand<Out> {
     // is written anywhere.
     const store = await storeFor(ctx, profile, paths.stateDir, f['insecure-storage'] === true);
     // T1.2.1 (amended 2026-11-23): the host profile's own Auth0 audience (staging), else https://<host>.
-    const cfg = authConfigFor(host, ctx.env, config.profiles[profile]?.audience);
+    // Hallmark H12: the profile's (or REVITION_HALLMARK_*) Cognito sign-in when set; else the Auth0 sign-in (to H19).
+    const cfg =
+      hallmarkAuthConfig(host, ctx.env, config.profiles[profile]?.hallmark) ??
+      authConfigFor(host, ctx.env, config.profiles[profile]?.audience);
+    const hallmark = cfg.hallmark !== undefined;
     const nowSec = (): number => Math.floor(Date.now() / 1000);
     let tokens: TokenSet;
     let nonce: string | null = null;
@@ -114,17 +119,25 @@ export default class Login extends RevitionCommand<Out> {
       const opened = canOpenBrowser(ctx.env, process.platform) && (await openBrowser(url));
       ctx.io.err(
         opened
-          ? 'Opening your browser to sign in. Auth0 asks you to confirm the sign-in for the Revition CLI: that screen is expected.\n'
+          ? hallmark
+            ? 'Opening your browser to sign in to Revition.\n'
+            : 'Opening your browser to sign in. Auth0 asks you to confirm the sign-in for the Revition CLI: that screen is expected.\n'
           : `Open this link to sign in:\n${url}\nOn a remote shell, use \`revition login --device\` instead.\n`
       );
       ctx.io.flush();
       const authCode = await listener.code;
       tokens = await exchangeCode(cfg, { code: authCode, verifier: pkce.verifier, redirectUri: listener.redirectUri }, ctx.env);
     }
-    if (tokens.idToken === null || tokens.refreshToken === null) {
+    // Hallmark H12 (D22, FDEC-BE-D2-Q33): a device sign-in yields one single-use rvd_ token for the session exchange,
+    // with no identity or refresh token: the exchange is the proof; the session then ends at authFreshUntil.
+    const hallmarkDevice = hallmark && device;
+    if (!hallmarkDevice && (tokens.idToken === null || tokens.refreshToken === null)) {
       throw new RevitionCliError({ code: 'LOGIN_INCOMPLETE', message: 'The sign-in returned no identity or refresh token.' }, 3);
     }
-    const claims = verifyIdToken(tokens.idToken, { jwks: await fetchJwks(cfg, ctx.env), cfg, nonce, nowSec: nowSec() });
+    const claims =
+      hallmarkDevice || tokens.idToken === null
+        ? {}
+        : verifyIdToken(tokens.idToken, { jwks: await fetchJwks(cfg, ctx.env), cfg, nonce, nowSec: nowSec() });
     const key = newDeviceKey();
     const auth0Access = tokens.accessToken;
     const exchange = new ApiClient({ host, token: async () => auth0Access, cliVersion: ctx.cliVersion, retries: 1 }, { env: ctx.env });
@@ -134,21 +147,24 @@ export default class Login extends RevitionCommand<Out> {
       { profile, host },
       {
         credential: session.credential,
-        auth0RefreshToken: tokens.refreshToken,
+        auth0RefreshToken: tokens.refreshToken ?? '',
         devicePrivateKey: key.privateKey,
         sessionId: session.sessionId,
         authFreshUntil: session.authFreshUntil,
         method: device ? 'device' : 'browser',
         email,
+        ...(cfg.hallmark !== undefined
+          ? { hallmark: { domain: cfg.issuerBase, issuer: cfg.hallmark.tokenIssuer, clientId: cfg.clientId } }
+          : {}),
       }
     );
     // The Auth0 access token and id_token are discarded here: only the platform session is kept.
     const me = await new ApiClient({ host, token: async () => session.credential, cliVersion: ctx.cliVersion }, { env: ctx.env })
-      .request<{ kind?: string; linkedOrgId?: string | null }>({ method: 'GET', path: '/dev/me' })
+      .request<{ kind?: string; linkedOrgId?: string | null; identityRef?: string }>({ method: 'GET', path: '/dev/me' })
       .then((r) => r.body)
       .catch(() => null);
     return {
-      user: email ?? String(claims['sub'] ?? 'unknown'),
+      user: email ?? String(claims['sub'] ?? me?.identityRef ?? 'unknown'),
       workspace: me?.kind === 'tenant_member' ? (me.linkedOrgId ?? null) : null,
       host,
       profile,

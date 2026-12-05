@@ -1,7 +1,7 @@
 import { RevitionCliError } from '../errors/cli-error.js';
 import { EXIT } from '../output/exit-codes.js';
 
-import { OAuthError, postForm, type AuthConfig, type TokenSet } from './token-exchange.js';
+import { endpointsOf, OAuthError, postFormTo, type AuthConfig, type TokenSet } from './token-exchange.js';
 
 /**
  * T1.3.2 - `login --device`, opt-in only, RFC 8628 hardened: the full verification URL is NOT the primary link (the
@@ -17,7 +17,12 @@ export interface DeviceCode {
 }
 
 export async function requestDeviceCode(cfg: AuthConfig, env: Readonly<Record<string, string | undefined>>): Promise<DeviceCode> {
-  const b = await postForm(cfg, '/oauth/device/code', { client_id: cfg.clientId, scope: 'openid profile email offline_access', audience: cfg.audience }, env);
+  // Hallmark H12 (D22): the API's own RFC 8628 routes take the CLI client id only.
+  const form: Record<string, string> =
+    cfg.hallmark === undefined
+      ? { client_id: cfg.clientId, scope: 'openid profile email offline_access', audience: cfg.audience }
+      : { client_id: cfg.clientId };
+  const b = await postFormTo(endpointsOf(cfg).deviceCode, form, env);
   return {
     deviceCode: String(b['device_code']),
     userCode: String(b['user_code']),
@@ -78,7 +83,7 @@ function expired(): RevitionCliError {
 
 export function deviceTokenAttempt(cfg: AuthConfig, deviceCode: string, env: Readonly<Record<string, string | undefined>>): () => Promise<TokenSet> {
   return async () => {
-    const b = await postForm(cfg, '/oauth/token', { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: deviceCode, client_id: cfg.clientId }, env);
+    const b = await postFormTo(endpointsOf(cfg).deviceToken, { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', device_code: deviceCode, client_id: cfg.clientId }, env);
     if (typeof b['access_token'] !== 'string') throw new OAuthError(500, 'invalid_response', 'no access token');
     return {
       accessToken: b['access_token'],

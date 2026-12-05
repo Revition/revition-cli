@@ -7,7 +7,7 @@ import { RevitionCliError } from '../errors/cli-error.js';
 import { EXIT } from '../output/exit-codes.js';
 import { dispatcherFor } from '../transport/proxy.js';
 
-import type { AuthConfig } from './token-exchange.js';
+import { endpointsOf, type AuthConfig } from './token-exchange.js';
 
 /**
  * T1.3.1 step 6 - the id_token is verified before anything is trusted: RS256 signature against the tenant JWKS, iss,
@@ -21,7 +21,7 @@ const refuse = (why: string): RevitionCliError =>
   new RevitionCliError({ code: 'ID_TOKEN_INVALID', message: `The sign-in response failed verification (${why}).` }, EXIT.auth);
 
 export async function fetchJwks(cfg: AuthConfig, env: Readonly<Record<string, string | undefined>>): Promise<Jwks> {
-  const url = new URL(`${cfg.issuerBase}/.well-known/jwks.json`);
+  const url = new URL(endpointsOf(cfg).jwks);
   const res = await undici().request(url, { dispatcher: dispatcherFor(url, env), headersTimeout: 15_000, bodyTimeout: 15_000 });
   return (await res.body.json()) as Jwks;
 }
@@ -52,7 +52,9 @@ export function verifyIdToken(
     ok = false;
   }
   if (!ok) throw refuse('signature');
-  if (claims['iss'] !== `${input.cfg.issuerBase}/`) throw refuse('issuer');
+  if (claims['iss'] !== endpointsOf(input.cfg).issuer) throw refuse('issuer');
+  // Hallmark: a Cognito ID token says so (`token_use`); an access token is never accepted as the identity.
+  if (input.cfg.hallmark !== undefined && claims['token_use'] !== 'id') throw refuse('token use');
   const aud = claims['aud'];
   if (!(aud === input.cfg.clientId || (Array.isArray(aud) && aud.includes(input.cfg.clientId)))) throw refuse('audience');
   if (typeof claims['exp'] !== 'number' || claims['exp'] < input.nowSec - 60) throw refuse('expired');

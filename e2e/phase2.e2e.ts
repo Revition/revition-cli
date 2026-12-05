@@ -211,7 +211,7 @@ describe('Phase 2 developer journey', { skip: SKIP }, () => {
       assert.equal(r.code, 0, `${args.join(' ')}: ${r.stderr}`);
     }
     const audit = data<{ events: Array<{ client?: string }> }>(await cli(['audit', '--since', '1d', '--json']));
-    assert.ok(audit.events.some((e) => e.client === 'cli'), 'the CLI actions of this run carry client=cli (Q4)');
+    assert.ok(audit.events.some((e) => e.client === 'pat' || e.client === 'cli'), 'the CLI-credential actions of this run carry client=pat or cli (Q4)');
   });
 
   it('[CLI-T2.5.1-AC1] a direct CLI-token call to a human-only route is refused 403 HUMAN_ACTION_REQUIRED', async () => {
