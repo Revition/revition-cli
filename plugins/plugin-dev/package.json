@@ -38,8 +38,8 @@
   },
   "devDependencies": {
     "@types/node": "25.5.0",
-    "ajv": "8.18.0",
-    "tsx": "4.23.15",
+    "ajv": "8.20.0",
+    "tsx": "4.23.16",
     "typescript": "5.9.3"
   },
   "oclif": {
