@@ -34,12 +34,12 @@
   "dependencies": {
     "@oclif/core": "4.11.14",
     "@revition/cli-core": "workspace:*",
-    "ajv": "8.18.0",
-    "yaml": "2.8.4"
+    "ajv": "8.20.0",
+    "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/node": "25.5.0",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "5.9.3"
   },
   "oclif": {
